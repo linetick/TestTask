@@ -23,8 +23,8 @@ func main(){
 	rout.POST("/product/", api.AddProduct)
 	rout.PUT("/product/:id", api.PutProduct)
 	rout.DELETE("/product/:id", api.DeleteProduct)
-	rout.GET("/measure/", api.GetMeasure) //Тут не понятно
-	// rout.GET("/measure/:id")
+	rout.GET("/measure/", api.GetMeasure)
+	rout.GET("/measure/:id", api.GetInformation)
 	rout.POST("/measure/", api.AddMesuree)
 	rout.PUT("/measure/:id", api.PutMeasure)
 	rout.DELETE("/measure/:id", api.DeleteMeasure)

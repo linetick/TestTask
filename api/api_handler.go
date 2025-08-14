@@ -11,9 +11,9 @@ import (
 )
 
 func GetProducts(g *gin.Context){
-	query:= `SELECT p.id, p.name, p.quantity, p.unit_coast, m.name as measure_name
-        FROM products p
-        LEFT JOIN measures m ON p.measure_id = m.id`
+	query:= `SELECT p.id, p.name, p.quantity, p.unit_coast, m.id as measure_id, m.name as measure_name
+    	FROM products p
+    	LEFT JOIN measures m ON p.measure_id = m.id`
 	rows, err := db.DB.Query(query)
 	if err!= nil{
 		g.JSON(http.StatusInternalServerError, gin.H{"err" : err.Error()})
@@ -24,18 +24,19 @@ func GetProducts(g *gin.Context){
 	for rows.Next(){
 		var p entity.Product
 		var measure_name sql.NullString
-		err := rows.Scan(&p.ID, &p.Name, &p.Quantity, &p.Unit_coast, &measure_name)
+		var measureID sql.NullInt64
+		err := rows.Scan(&p.ID, &p.Name, &p.Quantity, &p.Unit_coast, &measureID, &measure_name)
 		if err != nil{
 			g.JSON(http.StatusInternalServerError, gin.H{"err" : err.Error()})
 			return
 		}
 
-		// if measure_name.Valid{
-		// 	p.Measure = entity.Measure{
-		// 		ID : p.MeasureID,
-		// 		Name : measure_name.String,
-		// 	}
-		// }
+	if measureID.Valid && measure_name.Valid {
+    	p.Measure = entity.Measure{
+        	ID:   int(measureID.Int64),
+        	Name: measure_name.String,
+    	}
+	}
 		products = append(products, p)
 	}
 	g.JSON(http.StatusOK, products)
@@ -48,15 +49,16 @@ func GetProduct(g *gin.Context){
 		return
 	}
 	query:=`
-		SELECT p.id, p.name, p.quantity, p.unit_coast, p.measure_id, m.name as measure_name
-        FROM products p
-        LEFT JOIN measures m ON p.measure_id = m.id
-        WHERE p.id = $1`
+		SELECT p.id, p.name, p.quantity, p.unit_coast, m.id as measure_id, m.name as measure_name
+    	FROM products p
+    	LEFT JOIN measures m ON p.measure_id = m.id
+    	WHERE p.id = $1`
 
 	var p entity.Product
+	var measureID sql.NullInt64
 	var measure_name sql.NullString
 	row := db.DB.QueryRow(query, id)
-	err = row.Scan(&p.ID, &p.Name, &p.Quantity, &p.Unit_coast, &p.MeasureID, &measure_name)
+	err = row.Scan(&p.ID, &p.Name, &p.Quantity, &p.Unit_coast, &measureID, &measure_name)
 	if err!=nil{
 		if err == sql.ErrNoRows{
 			g.JSON(http.StatusNotFound, gin.H{"err" : "Такого продукта нет"})
@@ -66,11 +68,12 @@ func GetProduct(g *gin.Context){
 			return
 		}
 	}
-	if measure_name.Valid{
-		p.Measure = entity.Measure{
-			ID : p.MeasureID,
-			Name : measure_name.String,
-		}
+
+	if measureID.Valid && measure_name.Valid {
+    	p.Measure = entity.Measure{
+        	ID:   int(measureID.Int64),
+        	Name: measure_name.String,
+    	}
 	}
 	g.JSON(http.StatusOK, p)
 }
@@ -78,23 +81,21 @@ func GetProduct(g *gin.Context){
 func AddProduct(g *gin.Context){
 
 	var product entity.Product
+	var measure entity.Measure
 	if err := g.ShouldBindBodyWithJSON(&product); err != nil{
 		g.JSON(http.StatusBadRequest, gin.H{"Err": err.Error()})
 	return
 	}
 
 	if product.Measure.Name != ""{
-		// err := db.DB.QueryRow(
-		// 	"SELECT id FROM measures WHERE NAME = $1",
-		// 	product.Measure.Name,
-		// ).Scan(&product.MeasureID)
+
 		measureID, err := AddMesure(product.Measure.Name)
 		
 		if err!=nil{
 			g.JSON(http.StatusBadRequest, gin.H{"Err": err.Error()})
 			return
 		}
-		product.MeasureID=measureID
+		measure.ID = measureID
 	}
 
 	query:=`
@@ -109,7 +110,7 @@ func AddProduct(g *gin.Context){
 		product.Name,
 		product.Quantity,
 		product.Unit_coast,
-		product.MeasureID,
+		measure.ID,
 	).Scan(&productID)
 
 	if err!=nil{
@@ -159,13 +160,6 @@ func PutProduct(g *gin.Context){
 	}
 	defer tx.Rollback()
 
-	// query:=`
-	// 	SELECT p.id, p.name, p.quantity, p.unit_coast, p.measure_id, m.name as measure_name
-    //     FROM products p
-    //     LEFT JOIN measures m ON p.measure_id = m.id
-    //     WHERE p.id = $1`
-
-
 	result, err := tx.Exec(`
 		WITH current_measure AS (
             SELECT measure_id FROM products WHERE id = $5 FOR UPDATE
@@ -190,7 +184,7 @@ func PutProduct(g *gin.Context){
 		product.Unit_coast,
 		product.Measure.Name,
 		id,)
-
+		
 	if err!= nil{
 		g.JSON(http.StatusInternalServerError, gin.H{"err":err.Error()})
 		return
@@ -358,5 +352,37 @@ func PutMeasure(g *gin.Context){
 		g.JSON(http.StatusInternalServerError, gin.H{"err": err.Error()})
 		return
 	}
+}
+
+func GetInformation(g *gin.Context){
+	id, err := strconv.Atoi(g.Param("id"))
+	if err!= nil{
+		g.JSON(http.StatusBadRequest, gin.H{"err" : err.Error()})
+		return
+	}
+	query:=`
+		SELECT id, name
+    	FROM products
+    	WHERE measure_id = $1`
+
+	var ID int
+	var Name string
+
+	row := db.DB.QueryRow(query, id)
+	err = row.Scan(&ID, &Name)
+	if err!=nil{
+		if err == sql.ErrNoRows{
+			g.JSON(http.StatusNotFound, gin.H{"err" : "Такого продукта нет"})
+			return
+		}else{
+			g.JSON(http.StatusInternalServerError, gin.H{"err": err.Error()})
+			return
+		}
+	}	
+	 g.JSON(http.StatusOK, gin.H{
+        "id":   ID,
+        "name": Name,
+    })
+	
 }
 

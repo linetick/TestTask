@@ -5,6 +5,5 @@ type Product struct {
 	Name       string  `json:"name"`
 	Quantity   int     `json:"quantity"`
 	Unit_coast float64 `json:"unit_coast"`
-	//MeasureID  int     `json:"measure_id"`
-	Measure Measure `json:"measure"`
+	Measure    Measure `json:"measure"`
 }
